@@ -3,6 +3,8 @@
  * TERAS SKRIP e-RPH (GABUNGAN AI e-RPH + GOOGLE CLASSROOM)
  * =================================================================
  */
+var MASTER_TEMPLATE_ID = "1eDtrypcDM9LCfQmGdm22XS_OFZlde9FROkskuoD4gys";
+
 function getCurrentSheetUrl() {
   return SpreadsheetApp.getActiveSpreadsheet().getUrl();
 }
@@ -630,14 +632,31 @@ PENUTUP:
 }
 
 /**
- * 10. BAIK PULIH DROPDOWN & KUMPULAN A/B
+ * 10. BAIK PULIH PENUH TAPAK RPH (FORMAT GARISAN + MERGE CELL + FORMULA + DROPDOWN)
+ *     - Tidak memadam teks/isi RPH yang telah ditaip oleh guru.
  */
 function AutoBaikiSemua8RPH_Menengah_Final() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const senaraiHari = ["AHAD", "ISNIN", "SELASA", "RABU", "KHAMIS", "JUMAAT", "SABTU"];
-  const targetCols = ["B", "E", "I"];
+  if (!MASTER_TEMPLATE_ID) {
+    throw new Error("ID Mastercopy belum ditetapkan dalam core_gs.js (MASTER_TEMPLATE_ID).");
+  }
 
-  const RPHConfig = [
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var activeSheetBefore = ss.getActiveSheet();
+  var masterSS;
+  try {
+    masterSS = SpreadsheetApp.openById(MASTER_TEMPLATE_ID);
+  } catch (e) {
+    throw new Error("Gagal membuka fail Mastercopy. Pastikan ID tepat dan dikongsi sebagai Viewer. (" + e.message + ")");
+  }
+
+  var senaraiHari = ["AHAD", "ISNIN", "SELASA", "RABU", "KHAMIS", "JUMAAT", "SABTU"];
+  var targetColOffsets = [
+    { key: "B", offset: 0 },
+    { key: "E", offset: 3 },
+    { key: "I", offset: 7 }
+  ];
+
+  var RPHConfig = [
     { startRow: 7,   sourceCols: ["P","Q","R","S","T","U","V","W","X","Y","Z","AA","AB","AC","AD","AE","AF","AG"] },
     { startRow: 38,  sourceCols: ["AI","AJ","AK","AL","AM","AN","AO","AP","AQ","AR","AS","AT","AU","AV","AW","AX","AY","AZ"] },
     { startRow: 69,  sourceCols: ["BB","BC","BD","BE","BF","BG","BH","BI","BJ","BK","BL","BM","BN","BO","BP","BQ","BR","BS"] },
@@ -648,60 +667,217 @@ function AutoBaikiSemua8RPH_Menengah_Final() {
     { startRow: 224, sourceCols: ["ES","ET","EU","EV","EW","EX","EY","EZ","FA","FB","FC","FD","FE","FF","FG","FH","FI","FJ"] }
   ];
 
-  let kiraanSheet = 0;
+  var mapping = [
+    { row: 9,  src: { B: 0,  E: 0,  I: 0  } },
+    { row: 10, src: { B: 8,  E: 8,  I: 8  } },
+    { row: 11, src: { B: 9,  E: 9,  I: 9  } },
+    { row: 13, src: { B: 1,  E: 1,  I: 1  } },
+    { row: 14, src: { B: 2,  E: 3,  I: 4  } },
+    { row: 15, src: { B: 2,  E: 3,  I: 4  } },
+    { row: 16, src: { B: 5,  E: 6,  I: 7  } },
+    { row: 17, src: { B: 5,  E: 6,  I: 7  } },
+    { row: 18, src: { B: 5,  E: 6,  I: 7  } },
+    { row: 19, src: { B: 10, E: 10, I: 10 } },
+    { row: 20, src: { B: 11, E: 11, I: 11 } },
+    { row: 22, src: { B: 12, E: 12, I: 12 } },
+    { row: 23, src: { B: 13, E: 13, I: 13 } },
+    { row: 24, src: { B: 14, E: 14, I: 14 } },
+    { row: 25, src: { B: 15, E: 15, I: 15 } },
+    { row: 29, src: { B: 16, E: 16, I: 16 } },
+    { row: 30, src: { B: 17, E: 17, I: 17 } },
+    { row: 31, src: { B: 17, E: 17, I: 17 } }
+  ];
 
-  senaraiHari.forEach(function(hari) {
-    const sheet = ss.getSheetByName(hari);
-    if (sheet) {
+  var fallbackMasterSheet = null;
+  for (var i = 0; i < senaraiHari.length; i++) {
+    var s = masterSS.getSheetByName(senaraiHari[i]);
+    if (s) {
+      fallbackMasterSheet = s;
+      break;
+    }
+  }
+  if (!fallbackMasterSheet) {
+    throw new Error("Tiada helaian harian (AHAD-SABTU) ditemui dalam fail Mastercopy.");
+  }
+
+  var kiraanSheet = 0;
+  var jumlahMergeDibaiki = 0;
+  var jumlahFormulaDibaiki = 0;
+
+  // Salin 1 helaian Mastercopy sementara (tersembunyi) untuk menyalin format garisan/warna/fon/merge melalui PASTE_FORMAT
+  var tempFormatSheet = null;
+  try {
+    tempFormatSheet = fallbackMasterSheet.copyTo(ss);
+    tempFormatSheet.hideSheet();
+
+    var formatMaxRow = Math.min(tempFormatSheet.getMaxRows(), 254);
+    var tempFormatRange = tempFormatSheet.getRange(1, 1, formatMaxRow, 12);
+    var masterFormatMerges = tempFormatRange.getMergedRanges();
+    var masterMergeMap = {};
+    masterFormatMerges.forEach(function(m) { masterMergeMap[m.getA1Notation()] = true; });
+
+    senaraiHari.forEach(function(hari) {
+      var sheet = ss.getSheetByName(hari);
+      if (!sheet) return;
       kiraanSheet++;
-      RPHConfig.forEach(function(rph) {
-        const mapping = [
-          { row: 9,  src: { B: 0,  E: 0,  I: 0  } },
-          { row: 10, src: { B: 8,  E: 8,  I: 8  } },
-          { row: 11, src: { B: 9,  E: 9,  I: 9  } },
-          { row: 13, src: { B: 1,  E: 1,  I: 1  } },
-          { row: 14, src: { B: 2,  E: 3,  I: 4  } },
-          { row: 15, src: { B: 2,  E: 3,  I: 4  } },
-          { row: 16, src: { B: 5,  E: 6,  I: 7  } },
-          { row: 17, src: { B: 5,  E: 6,  I: 7  } },
-          { row: 18, src: { B: 5,  E: 6,  I: 7  } },
-          { row: 19, src: { B: 10, E: 10, I: 10 } },
-          { row: 20, src: { B: 11, E: 11, I: 11 } },
-          { row: 22, src: { B: 12, E: 12, I: 12 } },
-          { row: 23, src: { B: 13, E: 13, I: 13 } },
-          { row: 24, src: { B: 14, E: 14, I: 14 } },
-          { row: 25, src: { B: 15, E: 15, I: 15 } },
-          { row: 29, src: { B: 16, E: 16, I: 16 } },
-          { row: 30, src: { B: 17, E: 17, I: 17 } },
-          { row: 31, src: { B: 17, E: 17, I: 17 } }
-        ];
 
-        mapping.forEach(function(item) {
-          const offset = item.row - 7;
-          const actualRow = rph.startRow + offset;
+      var exactMaster = masterSS.getSheetByName(hari);
+      var isExactDay = Boolean(exactMaster);
+      var masterSheet = exactMaster || fallbackMasterSheet;
 
-          targetCols.forEach(function(col) {
-            const srcIdx = item.src[col];
-            const sourceColName = rph.sourceCols[srcIdx];
+      var targetMaxRow = Math.min(masterSheet.getMaxRows(), formatMaxRow);
+      if (sheet.getMaxRows() < targetMaxRow) {
+        sheet.insertRowsAfter(sheet.getMaxRows(), targetMaxRow - sheet.getMaxRows());
+      }
 
-            if (sourceColName) {
-              const rangeSource = sheet.getRange(sourceColName + "6:" + sourceColName);
-              const rule = SpreadsheetApp.newDataValidation()
-                .requireValueInRange(rangeSource, true)
-                .setAllowInvalid(true)
-                .build();
+      // Kesan jika helaian ini sedang menggunakan jajaran kanan (Jawi / Arab)
+      var isJawiRight = (sheet.getRange("B7").getHorizontalAlignment() === "right");
 
-              try {
-                sheet.getRange(col + actualRow).setDataValidation(rule);
-              } catch (e) {}
+      // A. BAIK PULIH FORMAT GARISAN, WARNA, FON & MERGE CELL (KOLUM A:L) TANPA PADAM ISI GURU
+      var userFullVisRange = sheet.getRange(1, 1, targetMaxRow, 12);
+      var userMerges = userFullVisRange.getMergedRanges();
+      var userMergeMap = {};
+
+      // Leraikan merge yang rosak dahulu supaya PASTE_FORMAT tidak bertindih
+      userMerges.forEach(function(m) {
+        var a1 = m.getA1Notation();
+        userMergeMap[a1] = true;
+        if (!masterMergeMap[a1]) {
+          m.breakApart();
+          jumlahMergeDibaiki++;
+        }
+      });
+
+      masterFormatMerges.forEach(function(m) {
+        var a1 = m.getA1Notation();
+        if (!userMergeMap[a1]) jumlahMergeDibaiki++;
+      });
+
+      // Tampal format asal Mastercopy (garisan border, warna latar, fon, wrap & merge cell)
+      tempFormatSheet.getRange(1, 1, targetMaxRow, 12)
+        .copyTo(userFullVisRange, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+
+      // Kekalkan jajaran kanan bagi subjek Jawi / Arab jika sudah diaktifkan sebelum ini
+      if (isJawiRight && targetMaxRow >= 254) {
+        sheet.getRange("B7:K254").setHorizontalAlignment("right");
+      }
+
+      // B. BAIK PULIH FORMULA PAPARAN RPH (KOLUM A:L) TANPA PADAM ISI GURU
+      var startRow = isExactDay ? 1 : 7;
+      var rowCount = targetMaxRow - startRow + 1;
+      var masterVisRange = masterSheet.getRange(startRow, 1, rowCount, 12);
+      var userVisRange = sheet.getRange(startRow, 1, rowCount, 12);
+
+      var masterVisForms = masterVisRange.getFormulas();
+      var userVisForms = userVisRange.getFormulas();
+
+      for (var r = 0; r < rowCount; r++) {
+        var c = 0;
+        while (c < 12) {
+          if (masterVisForms[r][c] && userVisForms[r][c] !== masterVisForms[r][c]) {
+            var runStart = c;
+            var runForms = [];
+            while (c < 12 && masterVisForms[r][c] && userVisForms[r][c] !== masterVisForms[r][c]) {
+              runForms.push(masterVisForms[r][c]);
+              c++;
             }
+            sheet.getRange(startRow + r, runStart + 1, 1, runForms.length).setFormulas([runForms]);
+            jumlahFormulaDibaiki += runForms.length;
+          } else {
+            c++;
+          }
+        }
+      }
+
+      // C. BAIK PULIH FORMULA KOLUM PEMBANTU DROPDOWN (KOLUM M HINGGA FJ)
+      var maxCol = Math.min(sheet.getMaxColumns(), masterSheet.getMaxColumns());
+      if (maxCol >= 13) {
+        var helperWidth = maxCol - 12;
+        var masterHelpRange = masterSheet.getRange(startRow, 13, rowCount, helperWidth);
+        var userHelpRange = sheet.getRange(startRow, 13, rowCount, helperWidth);
+
+        var mHelpForms = masterHelpRange.getFormulas();
+        var uHelpForms = userHelpRange.getFormulas();
+        var uHelpDisp = userHelpRange.getDisplayValues();
+
+        for (var colIdx = 0; colIdx < helperWidth; colIdx++) {
+          var firstFormulaRow = -1;
+          var perluBaikiKolum = false;
+
+          for (var rr = 0; rr < rowCount; rr++) {
+            var mf = mHelpForms[rr][colIdx];
+            var uf = uHelpForms[rr][colIdx];
+            if (mf && firstFormulaRow === -1) firstFormulaRow = rr;
+            if (mf !== uf) perluBaikiKolum = true;
+            if (uHelpDisp[rr][colIdx] === "#REF!" || uHelpDisp[rr][colIdx] === "#NAME?") {
+              perluBaikiKolum = true;
+            }
+          }
+
+          if (firstFormulaRow !== -1 && perluBaikiKolum) {
+            var colNum = 13 + colIdx;
+            var patchStartRow = startRow + firstFormulaRow;
+            var patchCount = rowCount - firstFormulaRow;
+            var colForms2D = [];
+
+            for (var rp = firstFormulaRow; rp < rowCount; rp++) {
+              colForms2D.push([mHelpForms[rp][colIdx]]);
+              if (mHelpForms[rp][colIdx]) jumlahFormulaDibaiki++;
+            }
+
+            var colRange = sheet.getRange(patchStartRow, colNum, patchCount, 1);
+            colRange.clearContent();
+            colRange.setFormulas(colForms2D);
+          }
+        }
+      }
+
+      // D. BAIK PULIH DROPDOWN (DATA VALIDATION B7:I254 SECARA BATCH)
+      if (sheet.getMaxRows() >= 254) {
+        var dvRange = sheet.getRange(7, 2, 248, 8);
+        var validations = dvRange.getDataValidations();
+        var ruleCache = {};
+
+        RPHConfig.forEach(function(rph) {
+          mapping.forEach(function(item) {
+            var actualRow = rph.startRow + (item.row - 7);
+            var rowIdx = actualRow - 7;
+            if (rowIdx < 0 || rowIdx >= 248) return;
+
+            targetColOffsets.forEach(function(colObj) {
+              var srcIdx = item.src[colObj.key];
+              var sourceColName = rph.sourceCols[srcIdx];
+              if (!sourceColName) return;
+
+              if (!ruleCache[sourceColName]) {
+                var rangeSource = sheet.getRange(sourceColName + "6:" + sourceColName);
+                ruleCache[sourceColName] = SpreadsheetApp.newDataValidation()
+                  .requireValueInRange(rangeSource, true)
+                  .setAllowInvalid(true)
+                  .build();
+              }
+              validations[rowIdx][colObj.offset] = ruleCache[sourceColName];
+            });
           });
         });
-      });
-    }
-  });
 
-  SpreadsheetApp.getUi().alert("✅ Proses baikpulih dropdown selesai untuk " + kiraanSheet + " sheet harian.");
+        dvRange.setDataValidations(validations);
+      }
+    });
+
+    SpreadsheetApp.flush();
+  } finally {
+    // Padam helaian rujukan sementara & kembali ke tab asal guru
+    if (tempFormatSheet) {
+      try { ss.deleteSheet(tempFormatSheet); } catch (e) {}
+    }
+    if (activeSheetBefore) {
+      try { activeSheetBefore.activate(); } catch (e) {}
+    }
+  }
+
+  return "✅ Baik pulih selesai (" + kiraanSheet + " hari): format garisan, " +
+         jumlahMergeDibaiki + " merge cell, " + jumlahFormulaDibaiki + " formula & dropdown dipulihkan.";
 }
 
 function generateKumpA() {
@@ -1200,7 +1376,6 @@ function binaSalinanMingguSeterusnya(opts) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var fileAsal = DriveApp.getFileById(ss.getId());
 
-  // Guna nama tepat yang ditaip pengguna dalam pop-up arahan Make a Copy
   var namaSalinan = String(opts.exactName || '').trim();
 
   if (!namaSalinan) {
@@ -1259,36 +1434,36 @@ function binaSalinanMingguSeterusnya(opts) {
 }
 
 function janaAssignmentSetahun(courseId, topicOption, newTopicName) {
-  const SHEET_NAME = "DATA";
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sheet = ss.getSheetByName(SHEET_NAME);
+  var SHEET_NAME = "DATA";
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(SHEET_NAME);
 
   if (!sheet) throw new Error('Tab bernama "' + SHEET_NAME + '" tidak dijumpai.');
 
-  const lastRow = sheet.getLastRow();
+  var lastRow = sheet.getLastRow();
   if (lastRow < 2) return "Tiada data untuk diproses.";
 
-  const data = sheet.getRange(2, 1, lastRow - 1, 26).getValues();
-  let senaraiMinggu = [];
-  const masaKini = new Date();
+  var data = sheet.getRange(2, 1, lastRow - 1, 26).getValues();
+  var senaraiMinggu = [];
+  var masaKini = new Date();
 
   data.forEach(function(row) {
-    let dateVal = row[22];
-    let titleVal = "";
+    var dateVal = row[22];
+    var titleVal = "";
 
-    for (let c = 0; c < row.length; c++) {
+    for (var c = 0; c < row.length; c++) {
       if (typeof row[c] === 'string' && row[c].match(/M\d+/i)) {
-        let match = row[c].match(/M(\d+)/i);
-        let num = parseInt(match[1], 10);
+        var match = row[c].match(/M(\d+)/i);
+        var num = parseInt(match[1], 10);
         titleVal = "M" + String(num).padStart(2, '0');
         break;
       }
     }
 
-    let baseDate = urusTarikhSheet(dateVal);
+    var baseDate = urusTarikhSheet(dateVal);
 
     if (titleVal && baseDate) {
-      let tarikhTamatMinggu = new Date(baseDate.getTime());
+      var tarikhTamatMinggu = new Date(baseDate.getTime());
       tarikhTamatMinggu.setDate(tarikhTamatMinggu.getDate() + 4);
       tarikhTamatMinggu.setHours(23, 59, 59, 999);
 
@@ -1304,18 +1479,18 @@ function janaAssignmentSetahun(courseId, topicOption, newTopicName) {
 
   if (senaraiMinggu.length === 0) return "Semua tarikh dari data telah melepasi hari ini.";
 
-  let finalTopicId = null;
+  var finalTopicId = null;
   if (topicOption === 'NEW' && newTopicName) {
-    let newTopic = Classroom.Courses.Topics.create({ name: newTopicName }, courseId);
+    var newTopic = Classroom.Courses.Topics.create({ name: newTopicName }, courseId);
     finalTopicId = newTopic.topicId;
   } else if (topicOption) {
     finalTopicId = topicOption;
   }
 
-  let existingCW = [];
-  let cwToken = null;
+  var existingCW = [];
+  var cwToken = null;
   do {
-    let cwResponse = Classroom.Courses.CourseWork.list(courseId, {
+    var cwResponse = Classroom.Courses.CourseWork.list(courseId, {
       pageToken: cwToken,
       courseWorkStates: ['PUBLISHED', 'DRAFT']
     });
@@ -1323,25 +1498,25 @@ function janaAssignmentSetahun(courseId, topicOption, newTopicName) {
     cwToken = cwResponse.nextPageToken;
   } while (cwToken);
 
-  let rekodDikemaskini = 0;
-  let rekodBaharu = 0;
-  let rekodDipadam = 0;
-  let ralatLog = [];
-  let amaranManual = [];
+  var rekodDikemaskini = 0;
+  var rekodBaharu = 0;
+  var rekodDipadam = 0;
+  var ralatLog = [];
+  var amaranManual = [];
 
-  let mapTugasan = {};
+  var mapTugasan = {};
   existingCW.forEach(function(cw) {
-    let titleBiasa = cw.title.toLowerCase().replace(/[^a-z0-9]/g, '');
-    let match = titleBiasa.match(/(?:m|minggu)0*(\d+)/);
+    var titleBiasa = cw.title.toLowerCase().replace(/[^a-z0-9]/g, '');
+    var match = titleBiasa.match(/(?:m|minggu)0*(\d+)/);
     if (match) {
-      let numKey = "M" + parseInt(match[1], 10);
+      var numKey = "M" + parseInt(match[1], 10);
       if (!mapTugasan[numKey]) mapTugasan[numKey] = [];
       mapTugasan[numKey].push(cw);
     }
   });
 
   Object.keys(mapTugasan).forEach(function(kunciMinggu) {
-    let senaraiCW = mapTugasan[kunciMinggu];
+    var senaraiCW = mapTugasan[kunciMinggu];
     if (senaraiCW.length > 1) {
       senaraiCW.sort(function(a, b) {
         if (a.state === 'PUBLISHED' && b.state !== 'PUBLISHED') return -1;
@@ -1349,8 +1524,8 @@ function janaAssignmentSetahun(courseId, topicOption, newTopicName) {
         return 0;
       });
 
-      let validItems = [senaraiCW[0]];
-      for (let i = 1; i < senaraiCW.length; i++) {
+      var validItems = [senaraiCW[0]];
+      for (var i = 1; i < senaraiCW.length; i++) {
         try {
           Classroom.Courses.CourseWork.remove(courseId, senaraiCW[i].id);
           rekodDipadam++;
@@ -1366,10 +1541,10 @@ function janaAssignmentSetahun(courseId, topicOption, newTopicName) {
   });
 
   senaraiMinggu.forEach(function(item) {
-    let numOnly = parseInt(item.mingguKey.replace("M", ""), 10);
-    let kunciCarian = "M" + numOnly;
-    let matchedCWs = mapTugasan[kunciCarian] || [];
-    let matchedCW = matchedCWs.length > 0 ? matchedCWs[0] : null;
+    var numOnly = parseInt(item.mingguKey.replace("M", ""), 10);
+    var kunciCarian = "M" + numOnly;
+    var matchedCWs = mapTugasan[kunciCarian] || [];
+    var matchedCW = matchedCWs.length > 0 ? matchedCWs[0] : null;
 
     if (matchedCW && matchedCW.state === 'DRAFT') {
       try {
@@ -1381,8 +1556,8 @@ function janaAssignmentSetahun(courseId, topicOption, newTopicName) {
 
     if (matchedCW) {
       try {
-        let updatePayload = { title: item.tajukFormat };
-        let mask = 'title';
+        var updatePayload = { title: item.tajukFormat };
+        var mask = 'title';
         if (finalTopicId) {
           updatePayload.topicId = finalTopicId;
           mask += ',topicId';
@@ -1395,7 +1570,7 @@ function janaAssignmentSetahun(courseId, topicOption, newTopicName) {
         }
       }
     } else {
-      let tugasanBaru = {
+      var tugasanBaru = {
         title: item.tajukFormat,
         description: "Sila hantar fail e-RPH anda di sini.",
         workType: 'ASSIGNMENT',
@@ -1403,7 +1578,7 @@ function janaAssignmentSetahun(courseId, topicOption, newTopicName) {
       };
       if (finalTopicId) tugasanBaru.topicId = finalTopicId;
 
-      let masaJadual = new Date(item.tarikhMula.getTime());
+      var masaJadual = new Date(item.tarikhMula.getTime());
       masaJadual.setDate(masaJadual.getDate() + 4);
       masaJadual.setHours(8, 0, 0, 0);
 
@@ -1423,7 +1598,7 @@ function janaAssignmentSetahun(courseId, topicOption, newTopicName) {
     }
   });
 
-  let finalMessage = "Proses Selesai!\n🗑️ Tugasan Lama / Duplicate Dipadam: " + rekodDipadam +
+  var finalMessage = "Proses Selesai!\n🗑️ Tugasan Lama / Duplicate Dipadam: " + rekodDipadam +
                      "\n✅ Tajuk Tugasan Sedia Ada Dikemaskini: " + rekodDikemaskini +
                      "\n✨ Tugasan Baharu (Tanpa Due Date) Dijadualkan: " + rekodBaharu;
 
@@ -1437,28 +1612,28 @@ function urusTarikhSheet(nilai) {
   if (Object.prototype.toString.call(nilai) === '[object Date]') return new Date(nilai.getTime());
 
   if (typeof nilai === 'string') {
-    let padanan = nilai.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
+    var padanan = nilai.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
     if (padanan) {
-      let hari = parseInt(padanan[1], 10);
-      let bulan = parseInt(padanan[2], 10) - 1;
-      let tahun = parseInt(padanan[3], 10);
+      var hari = parseInt(padanan[1], 10);
+      var bulan = parseInt(padanan[2], 10) - 1;
+      var tahun = parseInt(padanan[3], 10);
       if (tahun < 100) tahun += 2000;
       return new Date(tahun, bulan, hari);
     }
   }
 
-  let d = new Date(nilai);
+  var d = new Date(nilai);
   return isNaN(d.getTime()) ? null : d;
 }
 
 function formatTarikh5Hari(dateObj) {
-  const bulan = ["Jan", "Feb", "Mac", "Apr", "Mei", "Jun", "Jul", "Ogos", "Sep", "Okt", "Nov", "Dis"];
-  let d1 = dateObj.getDate();
-  let m1 = bulan[dateObj.getMonth()];
-  let endDate = new Date(dateObj.getTime());
+  var bulan = ["Jan", "Feb", "Mac", "Apr", "Mei", "Jun", "Jul", "Ogos", "Sep", "Okt", "Nov", "Dis"];
+  var d1 = dateObj.getDate();
+  var m1 = bulan[dateObj.getMonth()];
+  var endDate = new Date(dateObj.getTime());
   endDate.setDate(endDate.getDate() + 4);
-  let d2 = endDate.getDate();
-  let m2 = bulan[endDate.getMonth()];
-  let y2 = endDate.getFullYear();
+  var d2 = endDate.getDate();
+  var m2 = bulan[endDate.getMonth()];
+  var y2 = endDate.getFullYear();
   return d1 + " " + m1 + "-" + d2 + " " + m2 + " " + y2;
 }
